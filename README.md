@@ -20,15 +20,18 @@ It answers:
 No install needed (works on Windows, macOS and Linux; needs [uv](https://docs.astral.sh/uv/)):
 
 ```sh
-uvx --from git+ssh://git@github.com/DrCord/claude-cache-report.git claude-cache-report
+uvx --from git+https://github.com/DrCord/claude-cache-report.git claude-cache-report
 ```
 
 Or install it as a command:
 
 ```sh
-uv tool install git+ssh://git@github.com/DrCord/claude-cache-report.git
+uv tool install git+https://github.com/DrCord/claude-cache-report.git
 claude-cache-report
 ```
+
+If you have an SSH key set up, use `git+ssh://git@github.com/DrCord/claude-cache-report.git`
+in place of the HTTPS URL.
 
 `pipx install` and plain `pip install` work too; there are no runtime dependencies.
 
