@@ -15,6 +15,13 @@ It answers:
 - Where do I compact: manually, while idle, or because the context filled up?
 - How much of my spend is in the dumb zone, i.e. requests with more than 400k tokens of context?
 
+## Status and caveats
+
+This is an independent tool, not an official Anthropic project. It reads Claude Code's
+transcript files, whose format is undocumented and can change between Claude Code versions. If
+a new version breaks parsing or the numbers look off, please open an issue. All dollar figures
+are estimates at list price, and the regional-pricing markup is an approximation.
+
 ## Run it
 
 No install needed (works on Windows, macOS and Linux; needs [uv](https://docs.astral.sh/uv/)):
@@ -76,3 +83,7 @@ just check     # ruff + tests
 just report    # run from the working copy (flags pass through: just report --since 7d)
 just install   # install the working copy as the claude-cache-report command
 ```
+
+## License
+
+[MIT](LICENSE)

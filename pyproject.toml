@@ -3,6 +3,8 @@ name = "claude-cache-report"
 version = "0.1.0"
 description = "Report how your Claude Code sessions spend tokens on prompt caching, compaction and long context, from local transcripts."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = []
 
