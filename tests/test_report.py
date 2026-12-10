@@ -1,0 +1,103 @@
+import json
+import time
+
+from claude_cache_report.analyze import build
+from claude_cache_report.cli import _since, _tokens, main
+from claude_cache_report.parse import load
+from claude_cache_report.pricing import Pricer
+
+PRICES = {
+    "claude-x": {
+        "input_cost_per_token": 1e-6,
+        "output_cost_per_token": 5e-6,
+        "cache_read_input_token_cost": 1e-7,
+        "cache_creation_input_token_cost": 1.25e-6,
+        "cache_creation_input_token_cost_above_1hr": 2e-6,
+        "input_cost_per_token_above_200k_tokens": 2e-6,
+    }
+}
+
+
+def msg(mid, ts, cr, cw, out=10):
+    return {
+        "type": "assistant",
+        "timestamp": ts,
+        "cwd": "C:\\work\\proj",
+        "message": {
+            "id": mid,
+            "model": "claude-x",
+            "usage": {
+                "input_tokens": 1,
+                "cache_read_input_tokens": cr,
+                "cache_creation_input_tokens": cw,
+                "output_tokens": out,
+                "cache_creation": {"ephemeral_1h_input_tokens": cw, "ephemeral_5m_input_tokens": 0},
+            },
+        },
+    }
+
+
+def write(root, name, records):
+    d = root / "proj"
+    d.mkdir(exist_ok=True)
+    (d / name).write_text("\n".join(json.dumps(r) for r in records), encoding="utf-8")
+
+
+def test_dedupe_replay_compaction(tmp_path):
+    t = "2026-01-01T00:%02d:00Z"
+    write(
+        tmp_path,
+        "s1.jsonl",
+        [
+            msg("a", t % 0, 0, 1000, 1),
+            msg("a", t % 0, 0, 1000, 50),  # one response, two blocks
+            msg("b", t % 2, 1000, 100),  # warm (2 min)
+            msg("c", "2026-01-01T00:30:00Z", 1100, 0),  # 28 min gap: only 1h TTL keeps it
+            {
+                "type": "system",
+                "subtype": "compact_boundary",
+                "timestamp": "2026-01-01T00:31:00Z",
+                "compactMetadata": {"trigger": "auto", "preTokens": 900, "postTokens": 100},
+            },
+            {"type": "system", "subtype": "informational", "content": "Compacted while idle, x"},
+            {
+                "type": "system",
+                "subtype": "compact_boundary",
+                "timestamp": "2026-01-01T00:32:00Z",
+                "compactMetadata": {"trigger": "manual", "preTokens": 500, "postTokens": 50},
+            },
+        ],
+    )
+    reqs, comps, files = load(tmp_path)
+    assert files == 1 and len(reqs) == 3 and reqs[0].out == 50
+    assert reqs[0].project == "proj" and not reqs[0].sub
+    assert [c.kind for c in comps] == ["idle", "manual"]
+    d = build(reqs, comps, Pricer(PRICES), dumb_zone=500, meta={})
+    assert d["ttl"]["main"]["savings_1h"] > 0
+    assert d["gaps"]["main"][1]["count"] == 1
+    assert d["dumb_zone"]["requests"] == 3 and d["compaction"]["kinds"]["idle"]["count"] == 1
+
+
+def test_long_context_tier():
+    p = Pricer(PRICES)
+    assert p.rates("claude-x", 1000)["inp"] == 1e-6
+    assert p.rates("claude-x", 300_000)["inp"] == 2e-6
+    assert Pricer(PRICES, "us-east5").rates("claude-x", 1)["inp"] > 1e-6
+    assert p.rates("claude-unknown", 1)["inp"] == 0 and "claude-unknown" in p.unpriced
+
+
+def test_arg_parsing():
+    assert _tokens("300k") == 300_000 and _tokens("1.5m") == 1_500_000
+    ts, label = _since("30d")
+    assert abs(ts - (time.time() - 30 * 86400)) < 5 and label == "last 30 days"
+
+
+def test_cli_json_and_html(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("claude_cache_report.cli.load_prices", lambda: (PRICES, "test"))
+    monkeypatch.setattr("claude_cache_report.cli.ensure_plotly", lambda: None)
+    write(tmp_path, "s.jsonl", [msg("a", "2026-01-01T00:00:00Z", 0, 100)])
+    assert main(["--projects-dir", str(tmp_path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["meta"]["requests"] == 1
+    out = tmp_path / "r.html"
+    assert main(["--projects-dir", str(tmp_path), "-o", str(out)]) == 0
+    assert "cdn.plot.ly" in out.read_text(encoding="utf-8")
