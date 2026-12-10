@@ -20,13 +20,13 @@ It answers:
 No install needed (works on Windows, macOS and Linux; needs [uv](https://docs.astral.sh/uv/)):
 
 ```sh
-uvx --from git+ssh://git@github.com/OWNER/claude-cache-report.git claude-cache-report
+uvx --from git+ssh://git@github.com/DrCord/claude-cache-report.git claude-cache-report
 ```
 
 Or install it as a command:
 
 ```sh
-uv tool install git+ssh://git@github.com/OWNER/claude-cache-report.git
+uv tool install git+ssh://git@github.com/DrCord/claude-cache-report.git
 claude-cache-report
 ```
 
