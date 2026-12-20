@@ -107,6 +107,40 @@ def test_forked_session_counts_shared_history_once(tmp_path):
     assert d["compaction"]["kinds"]["auto"]["count"] == 2
 
 
+def test_fork_from_compaction_keeps_cache_break_in_both_files(tmp_path):
+    # A fork that starts at a compaction, while the parent goes on. Whichever file is read first,
+    # both threads must see the compaction as a cache break, so the replay can't depend on order.
+    compaction = boundary("2026-01-01T00:10:00Z", 900)
+    b = msg("b", "2026-01-01T00:11:00Z", 100, 0)
+    parent = [
+        msg("a", "2026-01-01T00:00:00Z", 0, 1000),
+        compaction,
+        b,
+        msg("d", "2026-01-01T00:20:00Z", 100, 0),
+    ]
+    fork = [compaction, b, msg("c", "2026-01-01T00:30:00Z", 100, 0)]
+    results = []
+    for parent_name, fork_name in (("a.jsonl", "b.jsonl"), ("b.jsonl", "a.jsonl")):
+        root = tmp_path / parent_name.removesuffix(".jsonl")
+        root.mkdir()
+        write(root, parent_name, parent)
+        write(root, fork_name, fork)
+        reqs, comps, _ = load(root)
+        assert len(reqs) == 4 and len(comps) == 1
+        d = build(reqs, comps, Pricer(PRICES), dumb_zone=500, meta={})
+        results.append(d["ttl"]["main"]["ttl_1h"]["read_tokens"])
+    assert results[0] == results[1]
+
+
+def test_idle_notice_in_one_copy_marks_the_compaction_idle(tmp_path):
+    compaction = boundary("2026-01-01T00:10:00Z", 900)
+    idle = {"type": "system", "subtype": "informational", "content": "Compacted while idle, x"}
+    write(tmp_path, "a.jsonl", [msg("a", "2026-01-01T00:00:00Z", 0, 1000), compaction])
+    write(tmp_path, "b.jsonl", [compaction, idle])
+    _, comps, _ = load(tmp_path)
+    assert [c.kind for c in comps] == ["idle"]
+
+
 def test_long_context_tier():
     p = Pricer(PRICES)
     assert p.rates("claude-x", 1000)["inp"] == 1e-6

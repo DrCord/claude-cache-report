@@ -44,6 +44,7 @@ class Compaction:
     kind: str  # "manual" | "idle" | "auto"
     pre: int
     post: int
+    threads: list[str]  # every transcript file holding this compaction (forks copy it)
 
 
 def _ts(s: str | None) -> float | None:
@@ -137,6 +138,7 @@ def _parse_file(path: Path, sub: bool, session: str) -> tuple[list[Request], lis
                 kind,
                 meta.get("preTokens") or 0,
                 meta.get("postTokens") or 0,
+                [str(path)],
             )
         )
     out = [r for r, _ in by_msg.values()]
@@ -163,12 +165,12 @@ def _work(job: tuple[str, bool, str]) -> tuple[list[tuple], list[tuple]]:
 def load(root: Path, since: float | None = None) -> tuple[list[Request], list[Compaction], int]:
     """Parse every transcript under root. Returns (requests, compactions, files_read)."""
     seen: set[tuple[str, float, int, int]] = set()
-    seen_comps: set[tuple[float, int, int]] = set()
+    seen_comps: dict[tuple[float, bool, int, int], Compaction] = {}
     reqs: list[Request] = []
     comps: list[Compaction] = []
     jobs = [
         (str(p), sub, sess)
-        for p, sub, sess in iter_transcripts(root)
+        for p, sub, sess in sorted(iter_transcripts(root))  # stable order on every OS
         if since is None or p.stat().st_mtime >= since
     ]
     files = len(jobs)
@@ -188,12 +190,17 @@ def load(root: Path, since: float | None = None) -> tuple[list[Request], list[Co
             if since is None or r.ts >= since:
                 reqs.append(r)
         for c in cs:  # forks copy their parent's compact_boundary records too: count each once
-            key = (c.ts, c.pre, c.post)
-            if key in seen_comps:
+            key = (c.ts, c.sub, c.pre, c.post)
+            kept = seen_comps.get(key)
+            if kept is None:
+                seen_comps[key] = c
+                if since is None or c.ts >= since:
+                    comps.append(c)
                 continue
-            seen_comps.add(key)
-            if since is None or c.ts >= since:
-                comps.append(c)
+            # Every copy still breaks the cache in its own thread, whichever copy is counted.
+            kept.threads += c.threads
+            if c.kind == "idle":  # the idle notice may sit near only one of the copies
+                kept.kind = "idle"
     reqs.sort(key=lambda r: r.ts)
     comps.sort(key=lambda c: c.ts)
     return reqs, comps, files

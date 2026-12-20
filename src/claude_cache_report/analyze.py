@@ -130,7 +130,8 @@ def build(
     # --- TTL replay, main threads and sub-agents separately --------------------------------
     breaks: dict[str, list[float]] = defaultdict(list)
     for c in comps:
-        breaks[c.session].append(c.ts)
+        for th in c.threads:
+            breaks[th].append(c.ts)
     ttl = {}
     for name, is_sub in (("main", False), ("sub", True)):
         ts_ = [t for t in threads.values() if t and t[0].sub == is_sub]
@@ -141,7 +142,7 @@ def build(
         for t in ts_:
             t.sort(key=lambda r: r.ts)
             for mins, secs in ((5, TTL_5M), (60, TTL_1H)):
-                x = _replay(t, pricer, secs, [] if is_sub else breaks[t[0].session])
+                x = _replay(t, pricer, secs, [] if is_sub else breaks[t[0].thread])
                 for k, v in x.items():
                     res[mins][k] += v
         actual = sum(split["sub" if is_sub else "main"][k] for k in cats)
