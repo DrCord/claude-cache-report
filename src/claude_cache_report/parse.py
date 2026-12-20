@@ -163,6 +163,7 @@ def _work(job: tuple[str, bool, str]) -> tuple[list[tuple], list[tuple]]:
 def load(root: Path, since: float | None = None) -> tuple[list[Request], list[Compaction], int]:
     """Parse every transcript under root. Returns (requests, compactions, files_read)."""
     seen: set[tuple[str, float, int, int]] = set()
+    seen_comps: set[tuple[float, int, int]] = set()
     reqs: list[Request] = []
     comps: list[Compaction] = []
     jobs = [
@@ -186,7 +187,13 @@ def load(root: Path, since: float | None = None) -> tuple[list[Request], list[Co
             seen.add(key)
             if since is None or r.ts >= since:
                 reqs.append(r)
-        comps += [c for c in cs if since is None or c.ts >= since]
+        for c in cs:  # forks copy their parent's compact_boundary records too: count each once
+            key = (c.ts, c.pre, c.post)
+            if key in seen_comps:
+                continue
+            seen_comps.add(key)
+            if since is None or c.ts >= since:
+                comps.append(c)
     reqs.sort(key=lambda r: r.ts)
     comps.sort(key=lambda c: c.ts)
     return reqs, comps, files

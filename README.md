@@ -71,6 +71,8 @@ offline, and the file previews fine when shared in Slack.
   refresh the TTL. This is a model; it ignores cache breaks caused by edited prompts or tools.
 - Compactions: `manual` and `auto` come from the transcript's compaction trigger. Ones logged
   with "Compacted while idle" are `idle`. `auto` therefore means the context filled up.
+- Forked or resumed sessions copy their parent's history into a new transcript file. Requests
+  and compactions in that copied history are counted once.
 - Models with a long-context price tier (for example above 200k tokens) are priced at that
   tier for the whole request.
 

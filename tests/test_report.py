@@ -78,6 +78,35 @@ def test_dedupe_replay_compaction(tmp_path):
     assert d["dumb_zone"]["requests"] == 3 and d["compaction"]["kinds"]["idle"]["count"] == 1
 
 
+def boundary(ts, pre, post=100, trigger="auto"):
+    return {
+        "type": "system",
+        "subtype": "compact_boundary",
+        "timestamp": ts,
+        "compactMetadata": {"trigger": trigger, "preTokens": pre, "postTokens": post},
+    }
+
+
+def test_forked_session_counts_shared_history_once(tmp_path):
+    shared = [
+        msg("a", "2026-01-01T00:00:00Z", 0, 1000),
+        boundary("2026-01-01T00:10:00.123Z", 900),
+        msg("b", "2026-01-01T00:11:00Z", 100, 50),
+    ]
+    write(tmp_path, "parent.jsonl", shared)
+    # A fork (or an older-style resume) copies the parent's history into its own file, then goes on.
+    write(
+        tmp_path,
+        "fork.jsonl",
+        [*shared, msg("c", "2026-01-01T01:00:00Z", 150, 20), boundary("2026-01-01T01:05:00Z", 800)],
+    )
+    reqs, comps, files = load(tmp_path)
+    assert files == 2 and len(reqs) == 3
+    assert [c.pre for c in comps] == [900, 800]
+    d = build(reqs, comps, Pricer(PRICES), dumb_zone=500, meta={})
+    assert d["compaction"]["kinds"]["auto"]["count"] == 2
+
+
 def test_long_context_tier():
     p = Pricer(PRICES)
     assert p.rates("claude-x", 1000)["inp"] == 1e-6
